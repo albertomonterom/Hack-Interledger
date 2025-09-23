@@ -8,13 +8,18 @@ const keyId = process.env.KEY_ID;
 const walletAddressUrl = process.env.WALLET_AUTH_URL;
 
 const currencyScale = {
-  "USD": 2,
-  "EUR": 2,
-  "GBP": 2,
-  "JPY": 0,
+  "PKR": 2,
+  "PEB": 2,
+  "EGG": 2,
+  "CAD": 2,
+  "SGD": 2,
   "MXN": 2,
+  "GBP": 2,
+  "ZAR": 2,
+  "EUR": 2,
+  "USD": 2,
+  "JPY": 0,
   "JOD": 3,
-  "ZAR": 2
 };
 
 
@@ -34,8 +39,8 @@ const initiatePaymentFlow = async ( senderUrl, receiverUrl, amount, currency) =>
         // 1. Obtener las direcciones de billeteras
         const sendingWalletAddress = await client.walletAddress.get({ url: senderUrl });
         const receivingWalletAddress = await client.walletAddress.get({ url: receiverUrl });
-        console.log("Sending Wallet Address:", JSON.stringify(sendingWalletAddress, null, 2));
-        console.log("Receiving Wallet Address:", JSON.stringify(receivingWalletAddress, null, 2));
+        // console.log("Sending Wallet Address:", JSON.stringify(sendingWalletAddress, null, 2));
+        // console.log("Receiving Wallet Address:", JSON.stringify(receivingWalletAddress, null, 2));
 
         // 2. Obtener una concesión para un pago entrante (en la billetera del receptor)
         const incomingPaymentGrant = await client.grant.request(
@@ -45,7 +50,7 @@ const initiatePaymentFlow = async ( senderUrl, receiverUrl, amount, currency) =>
         if (!isFinalizedGrant(incomingPaymentGrant)) {
             throw new Error("Se espera finalice la concesión para el pago entrante.");
         }
-        console.log("Incoming Payment Grant:", incomingPaymentGrant);
+        // console.log("Incoming Payment Grant:", incomingPaymentGrant);
 
         // 3. Crear un pago entrante para el receptor
         const incomingPayment = await client.incomingPayment.create(
@@ -59,7 +64,7 @@ const initiatePaymentFlow = async ( senderUrl, receiverUrl, amount, currency) =>
                 }
             }
         );
-        console.log("Incoming Payment:", incomingPayment);
+        // console.log("Incoming Payment:", incomingPayment);
 
         // 4. Crear una concesión para una cotización (en la billetera del remitente)
         const quoteGrant = await client.grant.request(
@@ -69,14 +74,14 @@ const initiatePaymentFlow = async ( senderUrl, receiverUrl, amount, currency) =>
         if (!isFinalizedGrant(quoteGrant)) {
             throw new Error("Se espera finalice la concesión para la cotización.");
         }
-        console.log("Quote Grant:", quoteGrant);
+        // console.log("Quote Grant:", quoteGrant);
 
         // 5. Obtener una cotización para el remitente
         const quote = await client.quote.create(
             { url: sendingWalletAddress.resourceServer, accessToken: quoteGrant.access_token.value },
             { walletAddress: sendingWalletAddress.id, receiver: incomingPayment.id, method: "ilp" }
         );
-        console.log("Quote:", quote);
+        // console.log("Quote:", quote);
 
         // 6. Obtener una concesión para un pago saliente (en la billetera del remitente)
         const outgoingPaymentGrant = await client.grant.request(
@@ -132,7 +137,7 @@ const startPayment = async (req, res) => {
     }
 };
 
-// Paso 2: finalizar pago usando el finish token
+// Paso 2: Finalizar pago usando el finish token
 const finishPayment = async (req, res) => {
   try {
     const { continueUri, senderUrl, walletAddress, pendingAccessToken, quoteId } = req.body;
@@ -150,7 +155,7 @@ const finishPayment = async (req, res) => {
     }
 
     console.log("Finalized grant:", finalizedGrant);
-    console.log("Access Token FINAL:", finalizedGrant.access_token.value);
+    // console.log("Access Token FINAL:", finalizedGrant.access_token.value);
 
     // 2. Crear el pago con el token final
     const outgoingPayment = await client.outgoingPayment.create(
@@ -162,13 +167,12 @@ const finishPayment = async (req, res) => {
       message: "Pago completado con éxito",
       outgoingPayment
     });
+
   } catch (err) {
     console.error("Error en finishPayment:", err);
     res.status(500).json({ error: err.message });
   }
 };
-
-
 
 module.exports = {
   startPayment,
