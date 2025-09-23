@@ -6,14 +6,19 @@ import React from "react";
 import { Button, StyleSheet, View } from "react-native";
 
 export default function WelcomeScreen() {
-  const { userEmail, logout } = useAuth();
+  const { userEmail, userName, logout } = useAuth();
   const router = useRouter();
 
   return (
     <ThemedView style={styles.container}>
       <ThemedText type="title">¡Bienvenid@!</ThemedText>
       {!!userEmail && (
-        <ThemedText>Sesión iniciada como: {userEmail}</ThemedText>
+        <>
+          <ThemedText>
+            {userName ? `Hola, ${userName}!` : "Sesión iniciada"}
+          </ThemedText>
+          <ThemedText>{userEmail}</ThemedText>
+        </>
       )}
       <View style={{ height: 16 }} />
       <Link

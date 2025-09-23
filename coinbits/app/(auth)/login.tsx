@@ -16,7 +16,7 @@ export default function LoginScreen() {
     try {
       setLoading(true);
       await login(email.trim(), password);
-      router.replace("/welcome" as any);
+      router.replace("/(tabs)" as any);
     } catch (e: any) {
       Alert.alert("Error", e?.message ?? "No se pudo iniciar sesión");
     } finally {

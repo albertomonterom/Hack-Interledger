@@ -10,13 +10,14 @@ export default function RegisterScreen() {
   const router = useRouter();
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
+  const [name, setName] = React.useState("");
   const [loading, setLoading] = React.useState(false);
 
   const onSubmit = async () => {
     try {
       setLoading(true);
-      await register(email.trim(), password);
-      router.replace("/welcome" as any);
+      await register(email.trim(), password, name.trim());
+      router.replace("/(tabs)" as any);
     } catch (e: any) {
       Alert.alert("Error", e?.message ?? "No se pudo registrar");
     } finally {
@@ -27,6 +28,13 @@ export default function RegisterScreen() {
   return (
     <ThemedView style={styles.container}>
       <ThemedText type="title">Crear cuenta</ThemedText>
+      <TextInput
+        style={styles.input}
+        autoCapitalize="words"
+        placeholder="Nombre"
+        value={name}
+        onChangeText={setName}
+      />
       <TextInput
         style={styles.input}
         autoCapitalize="none"
