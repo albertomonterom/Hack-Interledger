@@ -125,7 +125,7 @@ const startPayment = async (req, res) => {
     }
 };
 
-// Paso 2: finalizar pago usando el finish token
+// Paso 2: Finalizar pago usando el finish token
 const finishPayment = async (req, res) => {
   try {
     const { continueUri, senderUrl, walletAddress, pendingAccessToken, quoteId } = req.body;
@@ -143,7 +143,7 @@ const finishPayment = async (req, res) => {
     }
 
     console.log("Finalized grant:", finalizedGrant);
-    console.log("Access Token FINAL:", finalizedGrant.access_token.value);
+    // console.log("Access Token FINAL:", finalizedGrant.access_token.value);
 
     // 2. Crear el pago con el token final
     const outgoingPayment = await client.outgoingPayment.create(
@@ -155,6 +155,7 @@ const finishPayment = async (req, res) => {
       message: "Pago completado con éxito",
       outgoingPayment
     });
+
   } catch (err) {
     console.error("Error en finishPayment:", err);
     res.status(500).json({ error: err.message });
