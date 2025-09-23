@@ -141,6 +141,8 @@ import Readline from "readline/promises";
         }
     );
     console.log({ outgoingPaymentGrant });
+    console.log(outgoingPaymentGrant.continue.access_token.value);
+
 
     // 7. Continuar con la concesión del pago saliente
     await Readline
@@ -155,9 +157,11 @@ import Readline from "readline/promises";
         url: outgoingPaymentGrant.continue.uri,
         accessToken: outgoingPaymentGrant.continue.access_token.value,
     });
+    console.log(outgoingPaymentGrant.continue.access_token.value);
     if (!isFinalizedGrant(finalizedOutgoingPaymentGrant)) {
         throw new Error("Se espera finalice la concesión");
     }
+
 
     // 9. Continuar con la cotización de pago saliente
     const outgoingPayment = await client.outgoingPayment.create(
@@ -170,6 +174,8 @@ import Readline from "readline/promises";
             quoteId: quote.id,
         }
     )
+    console.log(sendingWalletAddress.resourceServer);
+    console.log(finalizedOutgoingPaymentGrant.access_token.value);
     console.log({ outgoingPayment });
 
 })();

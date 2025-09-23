@@ -26,7 +26,7 @@ const getClient = async (walletAddressUrl) => {
 };
 
 // Endpoint para realizar una transferencia
-const initiatePayment = async (req, res) => {
+const startPayment = async (req, res) => {
     try {
         const { authUrl, senderUrl, receiverUrl, amount, currency } = req.body;
 
@@ -99,32 +99,65 @@ const initiatePayment = async (req, res) => {
                 interact: { start: ["redirect"] }
             }
         );
+
         console.log("Outgoing Payment Grant:", outgoingPaymentGrant);
-        /*
-            redirect:
-        */
 
-        
-        // 8. Crear el pago saliente
-        const outgoingPayment = await client.outgoingPayment.create(
-            { url: sendingWalletAddress.resourceServer, accessToken: outgoingPaymentGrant.access_token.value },
-            { walletAddress: sendingWalletAddress.id, quoteId: quote.id }
-        );
-        console.log("Outgoing Payment:", outgoingPayment);
-
-        // Al finalizar, envías una respuesta
-        res.status(200).json({
-            message: "Transferencia realizada con éxito",
-            outgoingPayment: outgoingPayment // Puedes devolver el objeto del pago
+        res.json({
+            authUrl: authUrl,
+            continueUri: outgoingPaymentGrant.continue.uri,
+            senderUrl: sendingWalletAddress.resourceServer,
+            walletAddress: sendingWalletAddress.id,
+            pendingAccessToken: outgoingPaymentGrant.continue.access_token.value,
+            quoteId: quote.id,
         });
 
-    } catch (error) {
-        console.error("Error en la transferencia:", error);
-        res.status(500).json({
-            error: "Error interno del servidor",
-            details: error.message
-        });
+    } catch (err) {
+        console.error("Error en startPayment:", err);
+        res.status(500).json({ error: err.message });
     }
+};
+
+// Paso 2: finalizar pago usando el finish token
+const finishPayment = async (req, res) => {
+  try {
+    const { authUrl, continueUri, senderUrl, walletAddress, pendingAccessToken, quoteId } = req.body;
+    
+    const client = await getClient(authUrl);
+
+    // 1. Finalizar el grant con el token pendiente
+    const finalizedGrant = await client.grant.continue({
+      url: continueUri,
+      accessToken: pendingAccessToken
+    });
+
+    if (!isFinalizedGrant(finalizedGrant)) {
+      throw new Error("El grant no se finalizó correctamente.");
+    }
+
+    console.log("Finalized grant:", finalizedGrant);
+    console.log("Access Token FINAL:", finalizedGrant.access_token.value);
+
+    // 2. Crear el pago con el token final
+    const outgoingPayment = await client.outgoingPayment.create(
+      { url: senderUrl, accessToken: finalizedGrant.access_token.value },
+      { walletAddress, quoteId }
+    );
+
+    res.json({
+      message: "Pago completado con éxito",
+      outgoingPayment
+    });
+  } catch (err) {
+    console.error("Error en finishPayment:", err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+
+
+module.exports = {
+  startPayment,
+  finishPayment
 };
 
 // Para el balance
@@ -143,6 +176,3 @@ const initiatePayment = async (req, res) => {
 //     res.status(500).json({ error: "Error al obtener el balance" });
 //   }
 // };
-module.exports = {
-    initiatePayment,
-};
