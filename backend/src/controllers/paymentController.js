@@ -1,9 +1,11 @@
 // controllers/paymentController.js
 const { createAuthenticatedClient, isFinalizedGrant } = require("@interledger/open-payments");
+const { response } = require("express");
 const fs = require('fs');
 
 const privateKey = fs.readFileSync("./private.key", "utf8");
 const keyId = process.env.KEY_ID;
+const walletAddressUrl = process.env.WALLET_AUTH_URL;
 
 const currencyScale = {
   "USD": 2,
@@ -17,7 +19,7 @@ const currencyScale = {
 
 
 // Helper para crear un cliente autenticado
-const getClient = async (walletAddressUrl) => {
+const getClient = async () => {
     return createAuthenticatedClient({
         walletAddressUrl,
         privateKey,
@@ -25,17 +27,9 @@ const getClient = async (walletAddressUrl) => {
     });
 };
 
-// Endpoint para realizar una transferencia
-const startPayment = async (req, res) => {
-    try {
-        const { authUrl, senderUrl, receiverUrl, amount, currency } = req.body;
-
-        if (!senderUrl || !receiverUrl || !amount) {
-        return res.status(400).json({ error: "Faltan parámetros requeridos: senderUrl, receiverUrl, y amount." });
-        }
-
+const initiatePaymentFlow = async ( senderUrl, receiverUrl, amount, currency) => {
         // Crear el cliente de Open Payments
-        const client = await getClient(authUrl);
+        const client = await getClient();
 
         // 1. Obtener las direcciones de billeteras
         const sendingWalletAddress = await client.walletAddress.get({ url: senderUrl });
@@ -102,15 +96,36 @@ const startPayment = async (req, res) => {
 
         console.log("Outgoing Payment Grant:", outgoingPaymentGrant);
 
-        res.json({
-            authUrl: authUrl,
+        return {
             continueUri: outgoingPaymentGrant.continue.uri,
             senderUrl: sendingWalletAddress.resourceServer,
             walletAddress: sendingWalletAddress.id,
             pendingAccessToken: outgoingPaymentGrant.continue.access_token.value,
             quoteId: quote.id,
-        });
+            redirectURL: outgoingPaymentGrant.interact.redirect
+        };
+};
 
+// Endpoint para realizar una transferencia
+const startPayment = async (req, res) => {
+    try {
+        const { senderUrl, receiverUrl, amount, currency } = req.body;
+
+        if (!senderUrl || !receiverUrl || !amount) {
+        return res.status(400).json({ error: "Faltan parámetros requeridos: senderUrl, receiverUrl, y amount." });
+        }
+
+        // Llamada a tu función
+        const paymentData = await initiatePaymentFlow(
+          senderUrl,
+          receiverUrl,
+          amount,
+          currency
+        );
+
+        res.status(200).json(
+          paymentData
+        );
     } catch (err) {
         console.error("Error en startPayment:", err);
         res.status(500).json({ error: err.message });
@@ -120,9 +135,9 @@ const startPayment = async (req, res) => {
 // Paso 2: finalizar pago usando el finish token
 const finishPayment = async (req, res) => {
   try {
-    const { authUrl, continueUri, senderUrl, walletAddress, pendingAccessToken, quoteId } = req.body;
+    const { continueUri, senderUrl, walletAddress, pendingAccessToken, quoteId } = req.body;
     
-    const client = await getClient(authUrl);
+    const client = await getClient();
 
     // 1. Finalizar el grant con el token pendiente
     const finalizedGrant = await client.grant.continue({
