@@ -7,6 +7,8 @@ const paymentController = require('../controllers/paymentController');
 // routes/paymentRoutes.js
 router.post("/start-payment", paymentController.startPayment);
 router.post("/finish-payment", paymentController.finishPayment);
+router.post("/start-offline-send", paymentController.startOfflineSend);
+router.post("/start-offline-receive", paymentController.startOfflineReceive);
 
 //router.get('/balance/:walletUrl', paymentController.getBalance);
 

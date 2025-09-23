@@ -2,20 +2,12 @@
 const { createAuthenticatedClient, isFinalizedGrant } = require("@interledger/open-payments");
 const { response } = require("express");
 const fs = require('fs');
+const { off } = require("process");
 
 const privateKey = fs.readFileSync("./private.key", "utf8");
 const keyId = process.env.KEY_ID;
 const walletAddressUrl = process.env.WALLET_AUTH_URL;
-
-const currencyScale = {
-  "USD": 2,
-  "EUR": 2,
-  "GBP": 2,
-  "JPY": 0,
-  "MXN": 2,
-  "JOD": 3,
-  "ZAR": 2
-};
+const walletOfflineUrl = process.env.WALLET_OFFLINE_URL;
 
 
 // Helper para crear un cliente autenticado
@@ -27,91 +19,93 @@ const getClient = async () => {
     });
 };
 
-const initiatePaymentFlow = async ( senderUrl, receiverUrl, amount, currency) => {
-        // Crear el cliente de Open Payments
-        const client = await getClient();
+const initiatePaymentFlow = async ( senderUrl, receiverUrl, amount) => {
+    // Crear el cliente de Open Payments
+    const client = await getClient();
+    // 1. Obtener las direcciones de billeteras
+    const sendingWalletAddress = await client.walletAddress.get({ url: senderUrl });
+    const receivingWalletAddress = await client.walletAddress.get({ url: receiverUrl });
+    console.log("Sending Wallet Address:", JSON.stringify(sendingWalletAddress, null, 2));
+    console.log("Receiving Wallet Address:", JSON.stringify(receivingWalletAddress, null, 2));
 
-        // 1. Obtener las direcciones de billeteras
-        const sendingWalletAddress = await client.walletAddress.get({ url: senderUrl });
-        const receivingWalletAddress = await client.walletAddress.get({ url: receiverUrl });
-        console.log("Sending Wallet Address:", JSON.stringify(sendingWalletAddress, null, 2));
-        console.log("Receiving Wallet Address:", JSON.stringify(receivingWalletAddress, null, 2));
+    // 2. Obtener una concesión para un pago entrante (en la billetera del receptor)
+    const incomingPaymentGrant = await client.grant.request(
+        { url: receivingWalletAddress.authServer },
+        { access_token: { access: [{ type: "incoming-payment", actions: ["create"] }] } }
+    );
+    if (!isFinalizedGrant(incomingPaymentGrant)) {
+        throw new Error("Se espera finalice la concesión para el pago entrante.");
+    }
+    console.log("Incoming Payment Grant:", incomingPaymentGrant);
 
-        // 2. Obtener una concesión para un pago entrante (en la billetera del receptor)
-        const incomingPaymentGrant = await client.grant.request(
-            { url: receivingWalletAddress.authServer },
-            { access_token: { access: [{ type: "incoming-payment", actions: ["create"] }] } }
-        );
-        if (!isFinalizedGrant(incomingPaymentGrant)) {
-            throw new Error("Se espera finalice la concesión para el pago entrante.");
-        }
-        console.log("Incoming Payment Grant:", incomingPaymentGrant);
-
-        // 3. Crear un pago entrante para el receptor
-        const incomingPayment = await client.incomingPayment.create(
-            { url: receivingWalletAddress.resourceServer, accessToken: incomingPaymentGrant.access_token.value },
-            {
-                walletAddress: receivingWalletAddress.id,
-                incomingAmount: {
-                    assetCode: currency,
-                    assetScale: currencyScale[currency],
-                    value: String(amount)
-                }
+    // 3. Crear un pago entrante para el receptor
+    const incomingPayment = await client.incomingPayment.create(
+        { url: receivingWalletAddress.resourceServer, accessToken: incomingPaymentGrant.access_token.value },
+        {
+            walletAddress: receivingWalletAddress.id,
+            incomingAmount: {
+                assetCode: receivingWalletAddress.assetCode,
+                assetScale: receivingWalletAddress.assetScale,
+                value: String(amount)
             }
-        );
-        console.log("Incoming Payment:", incomingPayment);
-
-        // 4. Crear una concesión para una cotización (en la billetera del remitente)
-        const quoteGrant = await client.grant.request(
-            { url: sendingWalletAddress.authServer },
-            { access_token: { access: [{ type: "quote", actions: ["create"] }] } }
-        );
-        if (!isFinalizedGrant(quoteGrant)) {
-            throw new Error("Se espera finalice la concesión para la cotización.");
         }
-        console.log("Quote Grant:", quoteGrant);
+    );
+    console.log("Incoming Payment:", incomingPayment);
 
-        // 5. Obtener una cotización para el remitente
-        const quote = await client.quote.create(
-            { url: sendingWalletAddress.resourceServer, accessToken: quoteGrant.access_token.value },
-            { walletAddress: sendingWalletAddress.id, receiver: incomingPayment.id, method: "ilp" }
-        );
-        console.log("Quote:", quote);
+    // 4. Crear una concesión para una cotización (en la billetera del remitente)
+    const quoteGrant = await client.grant.request(
+        { url: sendingWalletAddress.authServer },
+        { access_token: { access: [{ type: "quote", actions: ["create"] }] } }
+    );
+    if (!isFinalizedGrant(quoteGrant)) {
+        throw new Error("Se espera finalice la concesión para la cotización.");
+    }
+    console.log("Quote Grant:", quoteGrant);
 
-        // 6. Obtener una concesión para un pago saliente (en la billetera del remitente)
-        const outgoingPaymentGrant = await client.grant.request(
-            { url: sendingWalletAddress.authServer },
-            {
-                access_token: {
-                    access: [{
-                        type: "outgoing-payment",
-                        actions: ["create"],
-                        limits: { debitAmount: quote.debitAmount },
-                        identifier: sendingWalletAddress.id,
-                    }]
-                },
-                interact: { start: ["redirect"] }
-            }
-        );
+    // 5. Obtener una cotización para el remitente
+    const quote = await client.quote.create(
+        { url: sendingWalletAddress.resourceServer, accessToken: quoteGrant.access_token.value },
+        { walletAddress: sendingWalletAddress.id, receiver: incomingPayment.id, method: "ilp" }
+    );
+    console.log("Quote:", quote);
 
-        console.log("Outgoing Payment Grant:", outgoingPaymentGrant);
+    // 6. Obtener una concesión para un pago saliente (en la billetera del remitente)
+    const outgoingPaymentGrant = await client.grant.request(
+        { url: sendingWalletAddress.authServer },
+        {
+            access_token: {
+                access: [{
+                    type: "outgoing-payment",
+                    actions: ["create"],
+                    limits: { 
+                      debitAmount: quote.debitAmount 
+                    },
+                    identifier: sendingWalletAddress.id,
+                }]
+            },
+            interact: { start: ["redirect"] }
+        }
+    );
 
-        return {
-            continueUri: outgoingPaymentGrant.continue.uri,
-            senderUrl: sendingWalletAddress.resourceServer,
-            walletAddress: sendingWalletAddress.id,
-            pendingAccessToken: outgoingPaymentGrant.continue.access_token.value,
-            quoteId: quote.id,
-            redirectURL: outgoingPaymentGrant.interact.redirect
-        };
+    console.log("Outgoing Payment Grant:", outgoingPaymentGrant);
+
+    return {
+        continueUri: outgoingPaymentGrant.continue.uri,
+        senderUrl: sendingWalletAddress.resourceServer,
+        walletAddress: sendingWalletAddress.id,
+        pendingAccessToken: outgoingPaymentGrant.continue.access_token.value,
+        quoteId: quote.id,
+        redirectURL: outgoingPaymentGrant.interact.redirect
+    };
 };
 
 // Endpoint para realizar una transferencia
 const startPayment = async (req, res) => {
     try {
-        const { senderUrl, receiverUrl, amount, currency } = req.body;
+        const { receiverUrl, amount } = req.body;
+        const senderUrl = walletOfflineUrl;
 
-        if (!senderUrl || !receiverUrl || !amount) {
+        if ( !receiverUrl || !amount) {
         return res.status(400).json({ error: "Faltan parámetros requeridos: senderUrl, receiverUrl, y amount." });
         }
 
@@ -119,8 +113,7 @@ const startPayment = async (req, res) => {
         const paymentData = await initiatePaymentFlow(
           senderUrl,
           receiverUrl,
-          amount,
-          currency
+          amount
         );
 
         res.status(200).json(
@@ -168,11 +161,60 @@ const finishPayment = async (req, res) => {
   }
 };
 
+const startOfflineSend = async (req, res) => {
+    try {
+        const { senderUrl, amount } = req.body;
+
+        if (!senderUrl || !amount ) {
+        return res.status(400).json({ error: "Faltan parámetros requeridos: senderUrl, amount" });
+        }
+
+        // Llamada a tu función
+        const paymentData = await initiatePaymentFlow(
+          senderUrl,
+          walletOfflineUrl,
+          amount
+        );
+
+        res.status(200).json(
+          paymentData
+        );
+    } catch (err) {
+        console.error("Error en startPayment:", err);
+        res.status(500).json({ error: err.message });
+    }
+};
+
+const startOfflineReceive = async (req, res) => {
+    try {
+        const { receiverUrl, amount } = req.body;
+
+        if (!receiverUrl || !amount ) {
+        return res.status(400).json({ error: "Faltan parámetros requeridos: receiverUrl, amount" });
+        }
+        const senderUrl = walletOfflineUrl;
+        // Llamada a tu función
+        const paymentData = await initiatePaymentFlow(
+          senderUrl,
+          receiverUrl,
+          amount
+        );
+
+        res.status(200).json(
+          paymentData
+        );
+    } catch (err) {
+        console.error("Error en startPayment:", err);
+        res.status(500).json({ error: err.message });
+    }
+};
 
 
 module.exports = {
   startPayment,
-  finishPayment
+  finishPayment,
+  startOfflineSend,
+  startOfflineReceive,
 };
 
 // Para el balance
